@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>巡检任务回放 · ros2-inspection-mission</title>
+<style>
+  :root{
+    --bg:#0b1016; --panel:#111a22; --panel-2:#0e1620; --line:#1e2b38;
+    --fg:#dbe6f2; --dim:#7d8fa3; --accent:#4ea1ff; --ok:#46d39a;
+    --warn:#ffb454; --bad:#ff6b6b; --grid:#16212c; --wall:#243342; --floor:#0f1620;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--fg);
+    font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  }
+  a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
+  header{padding:26px 28px 14px;border-bottom:1px solid var(--line)}
+  h1{font-size:19px;margin:0 0 6px;letter-spacing:.2px}
+  h1 small{color:var(--dim);font-weight:400;font-size:13px;margin-left:10px}
+  .meta{color:var(--dim);font-size:12.5px;display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+  .pill{border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:11.5px}
+  .pill.ok{color:var(--ok);border-color:#1f4636}
+  .pill.warn{color:var(--warn);border-color:#4a3a1e}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:18px;padding:18px 28px 8px;align-items:start}
+  @media (max-width:1080px){main{grid-template-columns:minmax(0,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+  .card h2{font-size:12.5px;color:var(--dim);font-weight:600;letter-spacing:.06em;
+    text-transform:uppercase;margin:0;padding:12px 14px 0}
+  .stage{padding:10px 12px 12px}
+  svg{display:block;width:100%;height:auto;background:var(--floor);border-radius:8px}
+  .cell{fill:var(--floor)} .cell.wall{fill:var(--wall)}
+  .pt text{fill:var(--dim);font-size:.5px;font-family:ui-monospace,monospace}
+  .pt circle{fill:none;stroke:var(--dim);stroke-width:.07}
+  .pt.active circle{stroke:var(--accent);stroke-width:.12}
+  .pt.active text{fill:var(--accent)}
+  .pt.done circle{stroke:#2f4a3f} .pt.done text{fill:#4c6b5d}
+  .trace{fill:none;stroke:var(--accent);stroke-width:.11;stroke-linecap:round;
+    stroke-dasharray:.4 .3;opacity:.55}
+  .trace.fresh{stroke-dasharray:none;opacity:1;filter:drop-shadow(0 0 4px rgba(78,161,255,.55))}
+  .bot{fill:var(--ok);transition:none}
+  .bot.charging{fill:var(--warn)}
+  .controls{display:flex;gap:10px;align-items:center;padding:0 12px 12px;flex-wrap:wrap}
+  button{
+    background:#17232f;color:var(--fg);border:1px solid var(--line);border-radius:8px;
+    padding:6px 14px;font:inherit;font-size:13px;cursor:pointer
+  }
+  button:hover{border-color:#33475c} button:disabled{opacity:.4;cursor:default}
+  button.primary{background:#12314f;border-color:#1d4b76;color:#bcdcff}
+  input[type=range]{flex:1;min-width:120px;accent-color:var(--accent)}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:0 12px 14px}
+  .kpi{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+  .kpi b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+  .kpi span{color:var(--dim);font-size:11.5px}
+  .feed{max-height:560px;overflow:auto;padding:6px 0 10px}
+  .ev{display:grid;grid-template-columns:34px 1fr;gap:8px;padding:5px 14px;
+    border-left:2px solid transparent;cursor:pointer}
+  .ev:hover{background:#0f1821}
+  .ev .seq{color:#4a5c6e;font:11px/1.7 ui-monospace,monospace;text-align:right}
+  .ev .body{min-width:0}
+  .ev .name{font:12px/1.5 ui-monospace,monospace}
+  .ev .detail{color:var(--dim);font-size:11.5px;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .ev.s{color:var(--ok)} .ev.w{color:var(--warn)} .ev.e{color:var(--bad)}
+  .ev.i{color:#9db4cc}
+  .ev.on{background:#122030;border-left-color:var(--accent)}
+  .ev .raw{display:none;white-space:pre-wrap;word-break:break-all;color:#8fa6bd;
+    font:11px/1.5 ui-monospace,monospace;margin-top:4px;background:#0b1319;
+    border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+  .ev.open .raw{display:block}
+  .legend{display:flex;gap:14px;padding:0 14px 12px;color:var(--dim);font-size:11.5px;flex-wrap:wrap}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+  .strip{padding:0 12px 14px}
+  .bar{height:7px;border-radius:4px;background:#16212c;overflow:hidden;margin:3px 0 10px}
+  .bar>i{display:block;height:100%;background:linear-gradient(90deg,#2b6fb8,#4ea1ff);
+    width:0;transition:width .25s}
+  .bar>i.charge{background:linear-gradient(90deg,#7a5a1d,#ffb454)}
+  .row{display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim)}
+  .row b{color:var(--fg);font-weight:500;font-variant-numeric:tabular-nums}
+  footer{padding:6px 28px 30px;color:var(--dim);font-size:12px}
+  code{font-family:ui-monospace,monospace;background:#0e1720;border:1px solid var(--line);
+    border-radius:4px;padding:1px 5px;font-size:11.5px}
+  .smachine{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:0 14px 14px;
+    font:11.5px/1.5 ui-monospace,monospace}
+  .st{border:1px solid var(--line);border-radius:6px;padding:2px 8px;color:var(--dim)}
+  .st.hit{color:var(--fg);border-color:#2d4257;background:#132030}
+  .st.cur{color:#0b1016;background:var(--ok);border-color:var(--ok);font-weight:600}
+  .arrow{color:#33475c}
+</style>
+</head>
+<body>
+<header>
+  <h1>巡检任务执行回放 <small>ros2-inspection-mission · MissionRunner 产出的 journal.jsonl</small></h1>
+  <div class="meta">
+    <span class="pill ok">state = SUCCEEDED</span>
+    <span class="pill">8 步 / 1 次低电量回充 / 0 跳过</span>
+    <span class="pill warn">battery 28% → 回充 → 82%</span>
+    <span>地图指纹 <code id="fp">—</code></span>
+    <a href="https://github.com/dijundev/ros2-inspection-mission">GitHub 仓库</a>
+    <a href="../index.html">文档</a>
+  </div>
+</header>
+
+<main>
+  <div>
+    <section class="card">
+      <h2>地图 / 路径 / 车体位置</h2>
+      <div class="stage"><svg id="map" viewBox="0 0 29 11" preserveAspectRatio="xMidYMid meet"></svg></div>
+      <div class="controls">
+        <button class="primary" id="play">▶ 播放</button>
+        <button id="prev">◀</button>
+        <button id="next">▶|</button>
+        <button id="reset">重置</button>
+        <input type="range" id="seek" min="0" max="1" value="0">
+        <select id="speed" style="background:#17232f;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit">
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+        </select>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--ok)"></i>车体</span>
+        <span><i class="dot" style="background:var(--warn)"></i>回充中</span>
+        <span><i class="dot" style="background:var(--accent)"></i>当前路径 / 执行点位</span>
+        <span><i class="dot" style="background:var(--wall)"></i>墙体（来自 ASCII 地图）</span>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><b id="k-step">0/8</b><span>步进</span></div>
+        <div class="kpi"><b id="k-dist">0.0 m</b><span>导航里程</span></div>
+        <div class="kpi"><b id="k-nav">0 s</b><span>导航耗时</span></div>
+        <div class="kpi"><b id="k-charge">0</b><span>回充次数</span></div>
+      </div>
+    </section>
+
+    <section class="card" style="margin-top:18px">
+      <h2>状态机轨迹（checkpoint.trace，逐条来自 journal）</h2>
+      <div class="smachine" id="fm"></div>
+      <div class="strip" id="strip"></div>
+    </section>
+  </div>
+
+  <div>
+    <section class="card">
+      <h2>事件流（点击任一条看原始 JSON）</h2>
+      <div class="feed" id="feed"></div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  数据源：<code>examples/sample_journal/demo-nightly/journal.jsonl</code>（22 条真实事件，由
+  <code>tools/replay_demo.py</code> 跑 <code>MissionRunner</code> 生成，未接真机、未接 Gazebo）。
+  页面本身是纯静态的，路径由浏览器里同一套 4 邻接 A* 在 ASCII 网格上重算——地图、点位、计划三者
+  与仓库里的 <code>fake_map.txt</code> / <code>points.json</code> / <code>demo_plan.json</code> 同源。
+  重新生成：<code>python tools/build_demo_page.py</code>。
+</footer>
+
+<script id="data" type="application/json">{"map":["#############################","#...........................#","#..####.......####..........#","#..#...........#............#","#..#...........#....###.....#","#...............#....#......#","#....####.......#....#......#","#.......#............#......#","#.......#....####...........#","#.......#...................#","#############################"],"resolution":0.5,"fingerprint":"sha256:9bfce495dff0f48a5d86f852b7def794","mission_id":"demo-nightly","points":{"P01":{"x":1.0,"y":0.5},"P02":{"x":4.0,"y":0.5},"P03":{"x":8.0,"y":0.5},"P04":{"x":12.0,"y":0.5},"P05":{"x":4.5,"y":4.5},"P06":{"x":3.0,"y":4.5},"P07":{"x":1.0,"y":4.5},"P08":{"x":7.0,"y":2.5}},"events":[{"event":"mission_started","map_fingerprint":"sha256:9bfce495dff0f48a5d86f852b7def794","mission_id":"demo-nightly","seq":1,"start_index":0,"t":1796300308.52,"total":8},{"action":"inspect_meter","event":"step_started","point_id":"P01","seq":2,"step_index":0,"t":1796300308.521,"x":1.0,"y":0.5},{"action":"inspect_meter","distance":0.5,"event":"step_succeeded","nav_elapsed":1.0,"point_id":"P01","recovery_count":0,"seq":3,"step_index":0,"t":1796300308.521},{"action":"inspect_indicator","event":"step_started","point_id":"P02","seq":4,"step_index":1,"t":1796300308.522,"x":4.0,"y":0.5},{"action":"inspect_indicator","distance":3.0,"event":"step_succeeded","nav_elapsed":6.0,"point_id":"P02","recovery_count":0,"seq":5,"step_index":1,"t":1796300308.522},{"action":"thermal_scan","event":"step_started","point_id":"P03","seq":6,"step_index":2,"t":1796300308.522,"x":8.0,"y":0.5},{"action":"thermal_scan","distance":4.0,"event":"step_succeeded","nav_elapsed":8.0,"point_id":"P03","recovery_count":0,"seq":7,"step_index":2,"t":1796300308.522},{"action":"gas_sample","event":"step_started","point_id":"P08","seq":8,"step_index":3,"t":1796300308.523,"x":7.0,"y":2.5},{"action":"gas_sample","distance":4.0,"event":"step_succeeded","nav_elapsed":8.0,"point_id":"P08","recovery_count":0,"seq":9,"step_index":3,"t":1796300308.523},{"action":"visual_check","event":"step_started","point_id":"P05","seq":10,"step_index":4,"t":1796300308.523,"x":4.5,"y":4.5},{"action":"visual_check","distance":4.5,"event":"step_succeeded","nav_elapsed":9.0,"point_id":"P05","recovery_count":0,"seq":11,"step_index":4,"t":1796300308.523},{"battery":28.0,"event":"charge_triggered","low_percent":40.0,"seq":12,"step_index":5,"t":1796300308.524},{"battery":28.0,"event":"dock_attempt","ok":true,"seq":13,"t":1796300308.524},{"battery":82.0,"event":"charge_finished","seq":14,"step_index":5,"t":1796300308.524},{"action":"read_gauge","event":"step_started","point_id":"P04","seq":15,"step_index":5,"t":1796300308.524,"x":12.0,"y":0.5},{"action":"read_gauge","distance":11.5,"event":"step_succeeded","nav_elapsed":23.0,"point_id":"P04","recovery_count":0,"seq":16,"step_index":5,"t":1796300308.525},{"action":"visual_check","event":"step_started","point_id":"P06","seq":17,"step_index":6,"t":1796300308.525,"x":3.0,"y":4.5},{"action":"visual_check","distance":15.0,"event":"step_succeeded","nav_elapsed":30.0,"point_id":"P06","recovery_count":0,"seq":18,"step_index":6,"t":1796300308.525},{"action":"visual_check","event":"step_started","point_id":"P07","seq":19,"step_index":7,"t":1796300308.526,"x":1.0,"y":4.5},{"action":"visual_check","distance":2.0,"event":"step_succeeded","nav_elapsed":4.0,"point_id":"P07","recovery_count":0,"seq":20,"step_index":7,"t":1796300308.526},{"charge_events":1,"completed":8,"event":"mission_finished","reason":"all steps handled","seq":21,"skipped":0,"state":"SUCCEEDED","t":1796300308.526},{"completed":8,"event":"checkpoint","seq":22,"skipped":0,"state":"SUCCEEDED","t":1796300308.527,"trace":["IDLE -> RUNNING  [mission started]","RUNNING -> PAUSED_FOR_CHARGE  [battery 28.0% below 40.0%]","PAUSED_FOR_CHARGE -> RESUMED  [battery recovered to 82.0%]","RESUMED -> RUNNING  [back to running]","RUNNING -> SUCCEEDED  [all steps handled]"]}],"trace":["IDLE -> RUNNING  [mission started]","RUNNING -> PAUSED_FOR_CHARGE  [battery 28.0% below 40.0%]","PAUSED_FOR_CHARGE -> RESUMED  [battery recovered to 82.0%]","RESUMED -> RUNNING  [back to running]","RUNNING -> SUCCEEDED  [all steps handled]"]}</script>
+<script>
+(function(){
+  const D = JSON.parse(document.getElementById('data').textContent);
+  const RES = D.resolution, H = D.map.length, W = D.map[0].length;
+  document.getElementById('fp').textContent = D.fingerprint;
+
+  // ---------- 地图 ----------
+  const svg = document.getElementById('map');
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (t, attrs) => { const e = document.createElementNS(NS, t);
+    for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const gCells = mk('g', {}), gTrace = mk('g', {}), gPts = mk('g', {}), gBot = mk('g', {});
+  svg.append(gCells, gTrace, gPts, gBot);
+  D.map.forEach((row, y) => [...row].forEach((ch, x) => {
+    gCells.appendChild(mk('rect', {x, y, width:1, height:1,
+      class:'cell' + (ch === '#' ? ' wall' : ''), 'shape-rendering':'crispEdges'}));
+  }));
+
+  const cellOf = (p) => [Math.round(p.x / RES), Math.round(p.y / RES)];
+  const solid = (x, y) => x < 0 || y < 0 || x >= W || y >= H || D.map[y][x] === '#';
+
+  // ---------- A*（4 邻接、曼哈顿启发；等权图上与 BFS 同解） ----------
+  function astar(a, b){
+    const key = (x, y) => y * W + x;
+    const open = [[0, a[0], a[1]]], g = new Map([[key(a[0],a[1]),0]]);
+    const from = new Map();
+    while (open.length){
+      open.sort((p,q)=>p[0]-q[0]);
+      const [, x, y] = open.shift();
+      if (x === b[0] && y === b[1]){
+        const path = [[x,y]];
+        let k = key(x,y);
+        while (from.has(k)){ const p = from.get(k); path.push(p); k = key(p[0],p[1]); }
+        return path.reverse();
+      }
+      for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+        const nx = x+dx, ny = y+dy;
+        if (solid(nx,ny)) continue;
+        const ng = g.get(key(x,y)) + 1, k = key(nx,ny);
+        if (!g.has(k) || ng < g.get(k)){
+          g.set(k, ng); from.set(k, [x,y]);
+          open.push([ng + Math.abs(nx-b[0]) + Math.abs(ny-b[1]), nx, ny]);
+        }
+      }
+    }
+    return null;
+  }
+
+  // ---------- 点位 ----------
+  const ptG = {};
+  for (const [id, p] of Object.entries(D.points)){
+    const [cx, cy] = cellOf(p);
+    const g = mk('g', {class:'pt', transform:`translate(${cx+0.5},${cy+0.5})`});
+    g.appendChild(mk('circle', {r:.34}));
+    const t = mk('text', {y:-.42, 'text-anchor':'middle'});
+    t.textContent = id; g.appendChild(t);
+    gPts.appendChild(g); ptG[id] = g;
+  }
+
+  // ---------- 车体 ----------
+  const bot = mk('g', {});
+  bot.appendChild(mk('circle', {r:.3, class:'bot'}));
+  bot.appendChild(mk('circle', {r:.46, fill:'none', stroke:'#46d39a', 'stroke-width':.06, opacity:.5}));
+  gBot.appendChild(bot);
+  const botDot = bot.firstChild;
+  let botPos = [1, 1];
+  function place(x, y){ botPos = [x, y]; bot.setAttribute('transform', `translate(${x+0.5},${y+0.5})`); }
+  place(1, 1);
+
+  // ---------- 步骤表：从事件流还原 ----------
+  const started = {};
+  const steps = [];
+  let missFin = null, chargeEvents = 0;
+  for (const e of D.events){
+    if (e.event === 'step_started') started[e.step_index] = e;
+    if (e.event === 'step_succeeded'){
+      const s = started[e.step_index] || {};
+      steps.push({idx:e.step_index, point:e.point_id, action:s.action,
+        x:e.point_id ? s.x : null, y:s.y, dist:e.distance, nav:e.nav_elapsed,
+        target: s.x != null ? cellOf({x:s.x, y:s.y}) : null, ok:true});
+    }
+    if (e.event === 'step_skipped') steps.push({idx:e.step_index, point:e.point_id, ok:false});
+    if (e.event === 'charge_triggered') chargeEvents++;
+    if (e.event === 'mission_finished') missFin = e;
+  }
+  const stepBy = Object.fromEntries(steps.map(s => [s.idx, s]));
+
+  // ---------- 帧序列 ----------
+  const frames = [];
+  D.events.forEach((e, i) => {
+    if (e.event === 'step_started' && e.x != null){
+      const to = cellOf({x:e.x, y:e.y});
+      const path = astar(botPos, to) || [botPos, to];
+      frames.push({i, kind:'nav', point:e.point_id, action:e.action, path,
+        dist: stepBy[e.step_index] ? stepBy[e.step_index].dist : null,
+        nav: stepBy[e.step_index] ? stepBy[e.step_index].nav : null});
+    } else if (e.event === 'charge_triggered'){
+      frames.push({i, kind:'charge', battery:e.battery, low:e.low_percent, path:[]});
+    } else if (e.event === 'charge_finished'){
+      frames.push({i, kind:'charged', battery:e.battery, path:[]});
+    } else {
+      frames.push({i, kind:e.event, path:[]});
+    }
+  });
+
+  // ---------- 事件流 DOM ----------
+  const feed = document.getElementById('feed');
+  const CLS = {mission_started:'i', step_started:'i', step_succeeded:'s', step_failed:'e',
+    step_skipped:'w', charge_triggered:'w', dock_attempt:'w', charge_finished:'s',
+    mission_finished:'s', checkpoint:'i', nav_failed:'e'};
+  const DETAIL = (e) => {
+    if (e.event === 'step_started') return `${e.point_id} · ${e.action} · (${e.x}, ${e.y})`;
+    if (e.event === 'step_succeeded') return `${e.point_id} · ${e.distance} m · ${e.nav_elapsed} s`;
+    if (e.event === 'mission_started') return `mission_id=${e.mission_id} · total=${e.total} 步`;
+    if (e.event === 'charge_triggered') return `battery ${e.battery}% < ${e.low_percent}% → 停当前步`;
+    if (e.event === 'dock_attempt') return `dock ok=${e.ok}`;
+    if (e.event === 'charge_finished') return `battery ${e.battery}% → 恢复执行`;
+    if (e.event === 'mission_finished') return `${e.state} · completed=${e.completed} skipped=${e.skipped}`;
+    if (e.event === 'checkpoint') return `${e.state} · 断点已落盘（断点续跑从这里恢复）`;
+    return '';
+  };
+  const evEls = D.events.map((e, i) => {
+    const d = document.createElement('div');
+    d.className = 'ev ' + (CLS[e.event] || 'i');
+    d.innerHTML = `<div class="seq">${e.seq}</div><div class="body">
+      <div class="name">${e.event}</div>
+      <div class="detail"></div>
+      <div class="raw"></div></div>`;
+    d.querySelector('.detail').textContent = DETAIL(e);
+    d.querySelector('.raw').textContent = JSON.stringify(e, null, 1);
+    d.onclick = () => d.classList.toggle('open');
+    feed.appendChild(d);
+    return d;
+  });
+
+  // ---------- 状态机 ----------
+  const fm = document.getElementById('fm');
+  const trace = D.trace || [];
+  const statesSeen = [];
+  trace.forEach(t => {
+    const m = t.match(/^(\w+) -> (\w+)\s+\[(.*)\]$/);
+    if (!m) return;
+    if (!statesSeen.includes(m[1])) statesSeen.push(m[1]);
+    if (!statesSeen.includes(m[2])) statesSeen.push(m[2]);
+  });
+  const fmEls = {};
+  statesSeen.forEach((s, k) => {
+    const el = document.createElement('span'); el.className = 'st'; el.textContent = s;
+    fm.appendChild(el); fmEls[s] = el;
+    if (k < statesSeen.length - 1){ const a = document.createElement('span');
+      a.className = 'arrow'; a.textContent = '→'; fm.appendChild(a); }
+  });
+
+  // ---------- KPI / 进度条 ----------
+  const kStep = document.getElementById('k-step'), kDist = document.getElementById('k-dist'),
+        kNav = document.getElementById('k-nav'), kCh = document.getElementById('k-charge');
+  const strip = document.getElementById('strip');
+  const bars = steps.map(() => {
+    const row = document.createElement('div');
+    row.innerHTML = `<div class="row"><span></span><b></b></div><div class="bar"><i></i></div>`;
+    strip.appendChild(row);
+    return row;
+  });
+  steps.forEach((s, k) => {
+    bars[k].querySelector('span').textContent =
+      `${String(s.idx).padStart(2,'0')} ${s.point} · ${s.action || ''}`;
+    bars[k].querySelector('b').textContent = s.dist != null ? `${s.dist} m / ${s.nav} s` : '未执行';
+  });
+  const totalDist = steps.reduce((a,s)=>a+(s.dist||0),0);
+  const totalNav = steps.reduce((a,s)=>a+(s.nav||0),0);
+
+  let cursor = 0;              // 当前帧
+  let played = 0;              // 已完成步数
+  let distSoFar = 0, navSoFar = 0;
+
+  function reset(){
+    cursor = 0; played = 0; distSoFar = 0; navSoFar = 0;
+    place(1, 1);
+    gTrace.innerHTML = '';
+    botDot.classList.remove('charging');
+    Object.values(ptG).forEach(g => g.setAttribute('class', 'pt'));
+    evEls.forEach(e => e.classList.remove('on'));
+    bars.forEach(b => { b.querySelector('i').style.width = '0'; });
+    Object.values(fmEls).forEach(e => e.classList.remove('hit', 'cur'));
+    paint();
+  }
+
+  function paint(){
+    kStep.textContent = `${played}/${steps.length}`;
+    kDist.textContent = `${distSoFar.toFixed(1)} m`;
+    kNav.textContent = `${Math.round(navSoFar)} s`;
+    kCh.textContent = chargeEvents ? String(chargeEvents) : '0';
+  }
+
+  function applyFrame(f, animate){
+    const el = evEls[f.i];
+    evEls.forEach(e => e.classList.remove('on'));
+    if (el){
+      el.classList.add('on');
+      // 只滚事件流自己，别让整页跟着跳（scrollIntoView 会滚外层容器）
+      feed.scrollTop = Math.max(0, el.offsetTop - feed.clientHeight / 2 + el.offsetHeight / 2);
+    }
+
+    if (f.kind === 'nav'){
+      gTrace.innerHTML = '';
+      const poly = mk('path', {class:'trace fresh',
+        d: f.path.map((c,i)=>`${i?'L':'M'}${c[0]+0.5},${c[1]+0.5}`).join(' ')});
+      gTrace.appendChild(poly);
+      Object.values(ptG).forEach(g => g.setAttribute('class','pt'));
+      if (ptG[f.point]) ptG[f.point].setAttribute('class','pt active');
+      const end = f.path[f.path.length-1];
+      if (animate) walk(f.path, () => place(end[0], end[1]));
+      else place(end[0], end[1]);
+    }
+    if (f.kind === 'charged'){
+      botDot.classList.remove('charging');
+      gTrace.innerHTML = '';
+    }
+    if (f.kind === 'charge') {
+      botDot.classList.add('charging');
+    }
+    if (f.kind === 'step_succeeded'){
+      /* 进度条在 nav 结束后更新 */
+    }
+  }
+
+  let walkHandle = null;
+  function walk(path, done){
+    cancelAnimationFrame(walkHandle);
+    const per = 260 / speedFactor;
+    const t0 = performance.now();
+    function frame(now){
+      const total = Math.max(1, path.length - 1);
+      const p = Math.min(1, (now - t0) / (per * total));
+      const seg = p * total, i = Math.min(total - 1, Math.floor(seg)), frac = seg - i;
+      const a = path[i], b = path[i + 1] || a;
+      place(a[0] + (b[0]-a[0]) * frac, a[1] + (b[1]-a[1]) * frac);
+      if (p < 1) walkHandle = requestAnimationFrame(frame); else { if (done) done(); }
+    }
+    walkHandle = requestAnimationFrame(frame);
+  }
+
+  function advance(fast){
+    if (cursor >= frames.length) { stop(); return false; }
+    const f = frames[cursor++];
+    // 步成功时结算指标
+    if (f.kind === 'step_succeeded'){
+      const key = D.events[f.i].step_index;
+      const s = stepBy[key];
+      if (s){ played++; distSoFar += s.dist || 0; navSoFar += s.nav || 0;
+        const k = steps.findIndex(x => x.idx === key);
+        if (k >= 0 && bars[k]) bars[k].querySelector('i').style.width = '100%';
+      }
+      paint();
+      return true;
+    }
+    const stateName = f.kind === 'charge' ? 'PAUSED_FOR_CHARGE'
+      : (f.kind === 'charged' ? 'RESUMED' : null);
+    applyFrame(f, !fast);
+    if (stateName){
+      const t = trace.find(x => x.includes(stateName));
+      if (t){ const m = t.match(/^(\w+) -> (\w+)/); if (m) markState(m[2]); }
+    }
+    if (f.kind === 'nav' && !fast) return 'anim';
+    return true;
+  }
+
+  function markState(name){
+    Object.entries(fmEls).forEach(([k, el]) => {
+      el.classList.remove('cur'); if (k === name) el.classList.add('cur'); else el.classList.add('hit');
+    });
+  }
+
+  let speedFactor = 1, timer = null, playing = false;
+  const playBtn = document.getElementById('play');
+  function tick(){
+    if (!playing) return;
+    const r = advance(false);
+    if (r === false){ stop(); return; }
+    const wait = r === 'anim' ? 1000 / speedFactor : 90 / speedFactor;
+    timer = setTimeout(tick, wait);
+  }
+  function start(){ playing = true; playBtn.textContent = '⏸ 暂停'; tick(); }
+  function stop(){ playing = false; playBtn.textContent = '▶ 播放'; clearTimeout(timer); }
+
+  playBtn.onclick = () => { if (playing) stop(); else { if (cursor >= frames.length) reset(); start(); } };
+  document.getElementById('reset').onclick = () => { stop(); reset(); };
+  document.getElementById('next').onclick = () => {
+    stop();
+    // 快进到下一个 step_succeeded 之后
+    while (cursor < frames.length){
+      const r = advance(true);
+      if (frames[cursor-1].kind === 'step_succeeded') break;
+      if (r === false) break;
+    }
+    if (cursor > 0) applyFrame(frames[cursor-1], false);
+  };
+  document.getElementById('prev').onclick = () => {
+    stop();
+    // 回退：重放到「上一个 step 开始前」
+    const target = Math.max(0, cursor - 1);
+    reset();
+    for (let k = 0; k < target; k++) advance(true);
+    if (target > 0) applyFrame(frames[target-1], false);
+  };
+  document.getElementById('speed').onchange = (e) => { speedFactor = parseFloat(e.target.value); };
+  const seek = document.getElementById('seek');
+  seek.max = String(frames.length);
+  seek.oninput = (e) => {
+    stop();
+    const target = parseInt(e.target.value, 10);
+    reset();
+    for (let k = 0; k < target; k++) advance(true);
+    if (target > 0) applyFrame(frames[target-1], false);
+  };
+
+  // 事件流高亮与磁盘进度条同步
+  paint();
+  // 默认停在第一步（让人看到起点与第一个点位）
+  advance(true);
+  seek.value = String(cursor);
+
+  // 截图 / 分享用：?autoplay=1 打开后自动开演，默认不自动播放（不抢用户注意力）
+  if (location.search.includes('autoplay')) setTimeout(start, 400);
+})();
+</script>
+</body>
+</html>

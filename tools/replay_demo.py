@@ -19,8 +19,10 @@ from typing import Callable
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "ros2_ws" / "src" / "inspection_mission"))
+POINTS_FILE = REPO / "ros2_ws" / "src" / "inspection_mission" / "config" / "points.json"
 
 from inspection_mission.battery import BatteryGuard  # noqa: E402
+from inspection_mission.grid import Grid  # noqa: E402
 from inspection_mission.journal import Journal  # noqa: E402
 from inspection_mission.plan import Point, PointsTable, parse  # noqa: E402
 from inspection_mission.runner import MissionRunner, NavResult, RunConfig  # noqa: E402
@@ -59,30 +61,55 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--resume-battery", type=float, default=80.0)
     ap.add_argument("--drain-per-meter", type=float, default=2.0, help="米耗电百分比，调大便于观察打断")
     ap.add_argument("--fresh", action="store_true", help="先删同名旧 journal")
+    ap.add_argument(
+        "--inline",
+        action="store_true",
+        help="用内联的 7x5 演示地图（自包含，不读仓库资产）；默认读真实资产",
+    )
+    ap.add_argument(
+        "--plan",
+        type=Path,
+        default=REPO / "ros2_ws" / "src" / "inspection_bringup" / "missions" / "demo_plan.json",
+        help="计划 JSON，默认用 bringup 里那份 8 步 demo（与地图/点位同源）",
+    )
     args = ap.parse_args(argv)
 
-    grid, points = ascii_map_with_points()
-    route = [
-        ("P01", "visual_check", {}, 30),
-        ("P02", "thermal_scan", {"roi": [0, 0, 320, 240]}, 60),
-        ("P03", "read_gauge", {"gauge": "G1"}, 30),
-        ("P04", "inspect_meter", {}, 45),
-        ("P05", "visual_check", {}, 30),
-        ("P01", "inspect_indicator", {"component": "cabinet-A1"}, 30),
-    ]
-    plan = parse(
-        json.dumps(
-            {
-                "mission_id": args.mission_id,
-                "map_fingerprint": grid.fingerprint(),
-                "steps": [
-                    {"point_id": pid, "action": act, "params": prm, "timeout_sec": ts}
-                    for pid, act, prm, ts in route
-                ],
-            },
-            ensure_ascii=False,
+    if args.inline:
+        grid, raw_points = ascii_map_with_points()
+        table = PointsTable(raw_points.values())
+        route = [
+            ("P01", "visual_check", {}, 30),
+            ("P02", "thermal_scan", {"roi": [0, 0, 320, 240]}, 60),
+            ("P03", "read_gauge", {"gauge": "G1"}, 30),
+            ("P04", "inspect_meter", {}, 45),
+            ("P05", "visual_check", {}, 30),
+            ("P01", "inspect_indicator", {"component": "cabinet-A1"}, 30),
+        ]
+        plan = parse(
+            json.dumps(
+                {
+                    "mission_id": args.mission_id,
+                    "map_fingerprint": grid.fingerprint(),
+                    "steps": [
+                        {"point_id": pid, "action": act, "params": prm, "timeout_sec": ts}
+                        for pid, act, prm, ts in route
+                    ],
+                },
+                ensure_ascii=False,
+            )
         )
-    )
+    else:
+        # 读真实资产：地图只有一份（bringup/config/fake_map.txt），点位和计划都挂在它上面。
+        # 这样 demo 出来的 journal 和仓库里的 demo_plan.json 对得上，演示页画出来的
+        # 坐标也才对得上——否则网页上的点会落在墙里。
+        bringup = REPO / "ros2_ws" / "src" / "inspection_bringup"
+        grid = Grid.from_ascii((bringup / "config" / "fake_map.txt").read_text(encoding="utf-8"))
+        raw_points = json.loads((POINTS_FILE).read_text(encoding="utf-8"))
+        table = PointsTable.from_dict(raw_points)
+        resolution = float(raw_points.get("resolution", 0.5))
+        raw_plan = json.loads(args.plan.read_text(encoding="utf-8-sig"))
+        raw_plan["mission_id"] = args.mission_id
+        plan = parse(json.dumps(raw_plan, ensure_ascii=False))
 
     run_dir = args.out / args.mission_id
     if args.fresh and run_dir.exists():
@@ -92,11 +119,12 @@ def main(argv: list[str] | None = None) -> int:
 
     battery = SimBattery(percent=args.initial_battery, drain_per_meter=args.drain_per_meter)
     journal = Journal(args.out, args.mission_id)
+    nav_res = 1.0 if args.inline else resolution
 
     runner = MissionRunner(
         plan,
-        PointsTable(points.values()),
-        BatteryAwareNavigator(SimNavigator(grid, start=(1, 1)), battery),
+        table,
+        BatteryAwareNavigator(SimNavigator(grid, start=(1, 1), resolution=nav_res), battery),
         SimActionExecutor(),
         journal,
         guard=BatteryGuard(

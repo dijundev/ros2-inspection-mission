@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ros2-inspection-mission · ROS 2 巡检任务执行栈</title>
+<style>
+  :root{--bg:#0b1016;--panel:#111a22;--line:#1e2b38;--fg:#dbe6f2;--dim:#7d8fa3;
+    --accent:#4ea1ff;--ok:#46d39a}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  .wrap{max-width:860px;margin:0 auto;padding:56px 24px 80px}
+  h1{font-size:27px;margin:0 0 8px;letter-spacing:-.01em}
+  .sub{color:var(--dim);font-size:15px;margin-bottom:22px}
+  .btns{display:flex;gap:12px;flex-wrap:wrap;margin:26px 0 40px}
+  a.btn{display:inline-block;padding:11px 20px;border-radius:9px;text-decoration:none;
+    border:1px solid var(--line);color:var(--fg);background:var(--panel);font-size:14.5px}
+  a.btn.p{background:#12314f;border-color:#1d4b76;color:#bcdcff}
+  a.btn:hover{border-color:#33475c}
+  a{color:var(--accent)}
+  h2{font-size:14px;color:var(--dim);text-transform:uppercase;letter-spacing:.07em;
+    margin:38px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  ul{padding-left:20px;margin:0} li{margin:7px 0}
+  code{font-family:ui-monospace,monospace;background:#0e1720;border:1px solid var(--line);
+    border-radius:4px;padding:1px 6px;font-size:13px}
+  pre{background:#0e1720;border:1px solid var(--line);border-radius:9px;padding:14px 16px;
+    overflow:auto;font-size:13px;line-height:1.6}
+  pre code{background:none;border:0;padding:0}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}
+  @media(max-width:700px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:15px 17px}
+  .card b{display:block;font-size:14.5px;margin-bottom:5px}
+  .card span{color:var(--dim);font-size:13.5px}
+  .warn{color:var(--dim);font-size:13.5px;border-left:2px solid #4a3a1e;padding-left:14px;margin-top:34px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ros2-inspection-mission</h1>
+  <div class="sub">
+    ROS 2 Jazzy 上的巡检任务执行栈：自定义 Action 契约 · 计划三道校验 · 8 态终态机 ·
+    串行目标队列（单写锁） · 低电量回充 · 断点续跑 · Nav2 / Gazebo 接入。
+  </div>
+
+  <div class="btns">
+    <a class="btn p" href="demo/index.html">▶ 打开任务回放</a>
+    <a class="btn" href="https://github.com/dijundev/ros2-inspection-mission">GitHub 仓库</a>
+    <a class="btn" href="architecture.md">架构说明</a>
+    <a class="btn" href="action-contract.md">Action 契约</a>
+    <a class="btn" href="journal-format.md">日志格式</a>
+  </div>
+
+  <h2>这个仓库想解决的问题</h2>
+  <div class="grid">
+    <div class="card"><b>LLM 给的计划不可信</b>
+      <span>自然语言转出来的步骤会带未声明的动作、超时负数、表外点位、旧地图。整单拒绝，而不是"尽力执行"。</span></div>
+    <div class="card"><b>Nav2 一次只吃一个 goal</b>
+      <span>串行目标队列 + 单写锁；上一个 goal 未收敛就发下一个，会被 Nav2 直接拒掉。</span></div>
+    <div class="card"><b>取消不是跳转</b>
+      <span>cancel 只打标记，必须等 setpoint 停稳再退出——否则出现"已取消但车还在动"。</span></div>
+    <div class="card"><b>跑一半没电/重启</b>
+      <span>每步 fsync 落 JSONL；重启后从 mission_id 的 resume_index 接着跑，副作用不重复。</span></div>
+  </div>
+
+  <h2>三档跑法（无真机、无显卡也能跑）</h2>
+  <pre><code># ① 纯逻辑：不需要 ROS，114 个测试 0.2 秒
+python -m pytest ros2_ws/src/inspection_mission/test -q
+
+# ② 有 ROS 2 但没有 GPU：真节点 + fake action server 顶替 Nav2
+cd ros2_ws &amp;&amp; colcon build &amp;&amp; source install/setup.bash
+ros2 launch inspection_bringup sim_fake.launch.py demo:=true
+
+# ③ 有 GPU：Gazebo Harmonic + Nav2 + 差速底盘
+ros2 launch inspection_bringup gazebo.launch.py use_nav2:=true</code></pre>
+
+  <h2>在线的这份回放是什么</h2>
+  <ul>
+    <li>数据来自 <code>examples/sample_journal/demo-nightly/journal.jsonl</code>，22 条真实事件，由
+      <code>MissionRunner</code> 跑出来的一整单：8 步、28% 电量触发回充、82% 恢复、8/8 完成。</li>
+    <li>页面是纯静态的，路径由浏览器里同一套 4 邻接 A* 在 ASCII 网格上重算，
+      地图/点位/计划与仓库里的 <code>fake_map.txt</code> / <code>points.json</code> /
+      <code>demo_plan.json</code> 同源。</li>
+    <li>重新生成：<code>python tools/build_demo_page.py</code>。</li>
+  </ul>
+
+  <h2>CI 在验证什么</h2>
+  <ul>
+    <li><code>core-tests</code>（Python 3.10 / 3.11 / 3.12）：单元测试、地图指纹校验、
+      计划接受与拒绝、离线回放后日志能干净收尾。</li>
+    <li><code>colcon-build</code>（ubuntu-24.04 + ROS 2 Jazzy）：<code>colcon build</code> 真的编过、
+      6 个接口注册成功、URDF/world/nav2 参数静态校验、
+      <code>ros2 launch</code> 起节点后 <code>ros2 node list</code> 能看见。</li>
+  </ul>
+
+  <div class="warn">
+    边界说明：仓库没有接真机，Gazebo 路径在 CI 里只做静态校验（runner 没有显卡）。
+    真实做过的是核心逻辑、接口契约、状态机、断点续跑，以及"没有 GPU 也能验证 Nav2 集成"的
+    替身 action server。
+  </div>
+</div>
+</body>
+</html>

@@ -42,6 +42,7 @@ class SimNavigator:
     fail_times: int = 1                    # 每个失败点前 N 次失败，用来测重试
     blocked_points: set[str] = field(default_factory=set)
     diagonal: bool = False
+    resolution: float = 1.0                # 米/格：点位给的是米坐标时必须设成地图分辨率
 
     position: Cell = field(init=False)
     total_distance: float = field(default=0.0, init=False)
@@ -54,7 +55,10 @@ class SimNavigator:
             self._fail_budget[pid] = self.fail_times
 
     def _cell_of(self, p: Point) -> Cell:
-        return (int(round(p.x)), int(round(p.y)))
+        # 点位表里的坐标是 map 坐标系下的米；栅格索引是整数。分辨率不是 1 的时候
+        # 直接 round(x) 会把 4.0m 当成第 4 格（实际是第 8 格），于是点位全落到墙里。
+        r = self.resolution if self.resolution > 0 else 1.0
+        return (int(round(p.x / r)), int(round(p.y / r)))
 
     def goto(self, target: Point, *, timeout: float, cancel: Callable[[], bool]) -> NavResult:
         pid = target.point_id
@@ -74,7 +78,10 @@ class SimNavigator:
         if path is None:
             return NavResult(ok=False, message=f"no path from {self.position} to {goal}", recovery_count=3)
 
-        dist = path_length(path)
+        # 路径长度按格数算，换算成米要乘分辨率；否则 0.5 米/格的图上里程会翻倍，
+        # 电量掉得比真车快一倍，回充会被无缘无故触发。
+        r = self.resolution if self.resolution > 0 else 1.0
+        dist = path_length(path) * r
         elapsed = dist / max(self.speed, 1e-6)
         if elapsed > timeout:
             return NavResult(ok=False, message=f"timeout after {elapsed:.1f}s", elapsed=elapsed, distance=dist)
