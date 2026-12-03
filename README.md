@@ -5,6 +5,9 @@
 ![python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-3776AB)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
+**▶ 在线看效果：[dijundev.github.io/ros2-inspection-mission](https://dijundev.github.io/ros2-inspection-mission/)** ——
+不用装 ROS、不用显卡，打开就是一整单巡检的可视回放（8 步、低电量回充、断点续跑）。
+
 ROS 2 Jazzy 上的**巡检任务执行层**：接一句 `plan_json`，把它拆成串行导航目标，
 逐个派给 Nav2，途中遇到低电量自己回充、遇到中断能从断点接着跑，全程留一份可以
 离线复盘的日志。
@@ -31,7 +34,7 @@ plan_json ──► 三道校验 ──► 串行目标队列 ──► Nav2 Nav
 3. **状态是内存里的，进程一死就没人知道现场什么情况**。
 4. **取消不可靠**。面板显示"已取消"，车还在往前滑三米。
 
-这个仓库就是把这四件事各做一个明确的答案，并且用 111 个测试钉住。
+这个仓库就是把这四件事各做一个明确的答案，并且用 114 个测试钉住。
 
 ## 三个不显然的设计决策
 
@@ -70,7 +73,7 @@ self._goal.cancel_goal_async()
 
 ```bash
 export PYTHONPATH=ros2_ws/src/inspection_mission
-python -m pytest ros2_ws/src/inspection_mission/test -q          # 111 passed, ~0.2s
+python -m pytest ros2_ws/src/inspection_mission/test -q          # 114 passed, ~0.2s
 
 python tools/replay_demo.py --out /tmp/runs                       # 跑一遍完整任务
 python tools/validate_plan.py --plan examples/mission_plan.json \
@@ -135,7 +138,7 @@ INSPECTION_JOURNAL_ROOT=$PWD/examples/sample_journal uvicorn web.app:app --port 
 ```
 ros2_ws/src/
   inspection_interfaces/    3 msg + 1 srv + 2 action —— 接口即契约
-  inspection_mission/       核心逻辑（纯 Python）+ 4 个节点 + 111 个测试
+  inspection_mission/       核心逻辑（纯 Python）+ 4 个节点 + 114 个测试
     inspection_mission/
       plan.py      三道校验（结构 / 地图指纹 / 点位白名单）
       fsm.py       终态机，显式转移表，终态无出边
@@ -187,7 +190,7 @@ $ tail -1 runs/demo-nightly/journal.jsonl | jq '.trace'
 ## 测试
 
 ```
-111 passed in 0.21s
+114 passed in 0.21s
 ```
 
 覆盖：栅格与指纹、A* 与可达性、三道校验（含两个反例）、状态机全部合法/非法转移、

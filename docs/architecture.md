@@ -39,7 +39,7 @@
 
 这不是洁癖，是三条具体收益：
 
-1. **可测**。`pytest test/` 111 个用例 0.2 秒跑完，不装 ROS 也能跑。CI 里跑得动的
+1. **可测**。`pytest test/` 114 个用例 0.2 秒跑完，不装 ROS 也能跑。CI 里跑得动的
    测试才会被真跑。
 2. **可复现**。线上出问题，把 journal 拉下来用同一套核心代码离线重放，不需要还原
    当时的 ROS 环境。
@@ -107,7 +107,7 @@ RunReport(state, completed, skipped, reason)  +  checkpoint（含完整状态机
 ```
 ros2_ws/src/
   inspection_interfaces/   3 msg + 1 srv + 2 action（接口即契约）
-  inspection_mission/      核心逻辑 + 4 个节点 + 111 个测试
+  inspection_mission/      核心逻辑 + 4 个节点 + 114 个测试
   inspection_bringup/      launch / urdf / worlds / rviz / nav2 参数 / 地图
 tools/                     离线工具：指纹、计划校验、ASCII→PGM/SDF、离线重放
 web/                       任务回放（FastAPI + 单页，只读 journal）
