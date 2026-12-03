@@ -1,0 +1,41 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# --- colcon / ROS 2 ---
+log/
+install/
+build/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+compile_commands.json
+
+# --- runtime artifacts ---
+journal/
+*.jsonl
+!docs/examples/*.jsonl
+report*.json
+*.bag
+*.db3
+*.mcap
+
+# --- editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- secrets ---
+.env
+*.pem
+*.key

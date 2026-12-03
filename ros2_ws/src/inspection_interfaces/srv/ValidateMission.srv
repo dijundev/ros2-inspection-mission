@@ -1,0 +1,11 @@
+# 计划校验服务：把「自然语言 / 上游系统给出的原始计划」挡在执行层之外。
+# 校验是三道路径：JSON Schema、点位白名单、地图指纹；任一条不过就整单拒绝，
+# 不做「部分执行」。errors 里逐条给出原因，便于回灌给生成侧重新生成。
+
+string plan_json         # 原始计划 JSON 字符串
+string map_fingerprint   # 当前加载地图的指纹，节点用自己算出的值比对即可，此字段可选
+
+---
+bool ok
+string[] errors          # 每条一个原因；ok=true 时为空
+string normalized_json   # 校验通过后的规范化计划，可原样喂给 RunMission

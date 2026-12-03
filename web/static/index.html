@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>巡检任务回放</title>
+<style>
+  :root{
+    --bg:#0f1418; --panel:#161d23; --line:#243038; --fg:#dfe7ec; --dim:#8fa3b0;
+    --ok:#3fbf7f; --warn:#e0a63a; --bad:#e0574a; --charge:#4a9ee0; --accent:#57c7c0;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;gap:16px;
+         align-items:center;flex-wrap:wrap;background:var(--panel)}
+  h1{font-size:16px;margin:0;font-weight:600}
+  select,button{background:#0d1216;color:var(--fg);border:1px solid var(--line);
+                border-radius:6px;padding:6px 10px;font:inherit}
+  button{cursor:pointer}
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  main{display:grid;grid-template-columns:1.15fr .85fr;gap:16px;padding:16px;align-items:start}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+  .card h2{font-size:13px;margin:0 0 10px;color:var(--dim);font-weight:600;letter-spacing:.06em}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+  .stat{background:#0d1216;border:1px solid var(--line);border-radius:8px;padding:10px}
+  .stat .v{font-size:20px;font-weight:600}
+  .stat .k{font-size:11px;color:var(--dim)}
+  ol.events{list-style:none;margin:0;padding:0;max-height:66vh;overflow:auto}
+  ol.events li{display:grid;grid-template-columns:44px 1fr;gap:10px;padding:5px 2px;
+               border-bottom:1px dashed rgba(255,255,255,.05);font-size:13px}
+  .seq{color:#5b6f7c;font-variant-numeric:tabular-nums;text-align:right}
+  .tag{display:inline-block;min-width:118px;font-family:ui-monospace,Consolas,monospace;
+       font-size:11.5px;padding:1px 6px;border-radius:4px;margin-right:8px;
+       background:#0d1216;border:1px solid var(--line)}
+  .t-ok{color:var(--ok)} .t-warn{color:var(--warn)} .t-bad{color:var(--bad)}
+  .t-charge{color:var(--charge)} .t-muted{color:var(--dim)}
+  .detail{color:var(--dim);font-size:12px;word-break:break-all}
+  .trace{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--dim);
+         white-space:pre-wrap;line-height:1.7}
+  .bar{height:8px;background:#0d1216;border-radius:4px;overflow:hidden;margin:6px 0 2px}
+  .bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--ok))}
+  .hint{color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>巡检任务回放</h1>
+  <select id="missions"><option value="">加载中…</option></select>
+  <button id="reload">刷新</button>
+  <span class="hint" id="root"></span>
+</header>
+
+<main>
+  <section class="card">
+    <h2>事件流</h2>
+    <ol class="events" id="events"><li class="detail">选择一个任务…</li></ol>
+  </section>
+
+  <section class="card">
+    <h2>结论</h2>
+    <div class="stats">
+      <div class="stat"><div class="v" id="s-completed">-</div><div class="k">完成步数</div></div>
+      <div class="stat"><div class="v" id="s-charge">-</div><div class="k">回充次数</div></div>
+      <div class="stat"><div class="v" id="s-events">-</div><div class="k">事件数</div></div>
+      <div class="stat"><div class="v" id="s-state">-</div><div class="k">最终状态</div></div>
+    </div>
+    <div class="hint">状态机轨迹</div>
+    <div class="trace" id="trace">-</div>
+  </section>
+</main>
+
+<script>
+const TAG_CLASS = {
+  mission_started: "t-muted", mission_finished: "t-ok",
+  step_started: "t-muted", step_succeeded: "t-ok", step_failed: "t-bad",
+  step_skipped: "t-warn", step_canceled: "t-warn",
+  nav_failed: "t-bad", action_failed: "t-bad",
+  charge_triggered: "t-charge", dock_attempt: "t-charge",
+  charge_finished: "t-charge", charge_timeout: "t-bad",
+  illegal_transition: "t-bad", checkpoint: "t-muted",
+  corrupt_line: "t-bad",
+};
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+
+function detailOf(ev) {
+  const skip = new Set(["event", "seq", "t", "trace"]);
+  return Object.entries(ev)
+    .filter(([k]) => !skip.has(k))
+    .map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`)
+    .join("  ");
+}
+
+async function loadMissions() {
+  const res = await fetch("/api/missions");
+  const data = await res.json();
+  const sel = document.getElementById("missions");
+  sel.innerHTML = "";
+  document.getElementById("root").textContent = "journal 根目录：" + data.mission_root;
+  if (!data.missions.length) {
+    sel.appendChild(el("option", "", "（没有任务，先跑 tools/replay_demo.py）"));
+    return;
+  }
+  for (const m of data.missions) {
+    const opt = el("option", "", `${m.mission_id} · ${m.lines} 行`);
+    opt.value = m.mission_id;
+    sel.appendChild(opt);
+  }
+  load(sel.value);
+}
+
+async function load(missionId) {
+  if (!missionId) return;
+  const res = await fetch(`/api/missions/${encodeURIComponent(missionId)}`);
+  if (!res.ok) return;
+  const data = await res.json();
+
+  const list = document.getElementById("events");
+  list.innerHTML = "";
+  for (const ev of data.events) {
+    const li = el("li");
+    li.appendChild(el("span", "seq", ev.seq >= 0 ? ev.seq : "!"));
+    const body = el("div");
+    const tag = el("span", "tag " + (TAG_CLASS[ev.event] || "t-muted"), ev.event || "?");
+    body.appendChild(tag);
+    body.appendChild(el("span", "detail", detailOf(ev)));
+    li.appendChild(body);
+    list.appendChild(li);
+  }
+
+  const s = data.summary;
+  document.getElementById("s-completed").textContent = s.completed_steps;
+  document.getElementById("s-charge").textContent = s.charge_events;
+  document.getElementById("s-events").textContent = s.event_count;
+  document.getElementById("s-state").textContent = s.final_state;
+
+  const cp = [...data.events].reverse().find(e => e.event === "checkpoint");
+  document.getElementById("trace").textContent = cp && cp.trace ? cp.trace.join("\n") : "（无 checkpoint）";
+}
+
+document.getElementById("reload").addEventListener("click", loadMissions);
+document.getElementById("missions").addEventListener("change", e => load(e.target.value));
+loadMissions();
+</script>
+</body>
+</html>

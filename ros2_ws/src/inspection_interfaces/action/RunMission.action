@@ -1,0 +1,15 @@
+# 整单任务：一次 goal 跑完整条点位序列。
+# goal 里只带「已经过校验的计划」，执行层不再做业务判断，只负责派发、反馈、恢复。
+
+string plan_json            # 已通过 ValidateMission 的规范化计划
+bool resume                 # true 时从 journal 记录的下一个未完成点位继续
+bool stop_on_step_failure   # true 时单步失败即整单中止；false 时跳过并记录
+
+---
+MissionStatus status
+
+---
+bool completed              # 全部步骤成功
+uint16 completed_steps
+uint16 skipped_steps
+string summary              # 一句话结论，含中止原因

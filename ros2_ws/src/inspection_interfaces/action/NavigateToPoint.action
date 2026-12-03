@@ -1,0 +1,21 @@
+# 单点位导航目标。故意不复用 nav2_msgs/NavigateToGoal：
+# 上层任务层只关心「到没到、还有多远」，不关心 Nav2 的 behavior tree 细节，
+# 由适配层（nav2_adapter.py）负责翻译。
+
+string point_id
+float64 x
+float64 y
+float64 yaw
+bool require_precise        # true 时要求最终朝向误差 < 0.1 rad
+float32 timeout_sec
+
+---
+float32 distance_remaining  # 米
+float32 progress            # 0.0 - 1.0
+string phase                # planning | following | recovering | arriving
+
+---
+bool success
+string message
+float32 elapsed_sec
+uint8 recovery_count        # 触发 Nav2 恢复行为的次数

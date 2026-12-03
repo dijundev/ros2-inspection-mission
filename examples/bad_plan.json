@@ -1,0 +1,33 @@
+{
+  "mission_id": "demo-rejected",
+  "map_fingerprint": "sha256:0000000000000000000000000000000f",
+  "steps": [
+    {
+      "point_id": "P01",
+      "action": "inspect_meter"
+    },
+    {
+      "point_id": "P99",
+      "action": "wave_hand"
+    },
+    {
+      "point_id": "P02",
+      "action": "inspect_indicator",
+      "params": {
+        "component": "cabinet-A1"
+      }
+    },
+    {
+      "point_id": "P02",
+      "action": "inspect_indicator",
+      "params": {
+        "component": "cabinet-A1"
+      }
+    },
+    {
+      "point_id": "P03",
+      "action": "thermal_scan",
+      "timeout_sec": -5
+    }
+  ]
+}

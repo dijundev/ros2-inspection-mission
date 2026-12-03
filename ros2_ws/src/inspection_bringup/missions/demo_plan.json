@@ -1,0 +1,63 @@
+{
+  "mission_id": "demo-nightly",
+  "map_fingerprint": "sha256:9bfce495dff0f48a5d86f852b7def794",
+  "steps": [
+    {
+      "point_id": "P01",
+      "action": "inspect_meter",
+      "timeout_sec": 20.0
+    },
+    {
+      "point_id": "P02",
+      "action": "inspect_indicator",
+      "params": {
+        "component": "cabinet-A1"
+      },
+      "timeout_sec": 25.0
+    },
+    {
+      "point_id": "P03",
+      "action": "thermal_scan",
+      "params": {
+        "roi": [
+          120,
+          80,
+          320,
+          280
+        ]
+      },
+      "timeout_sec": 30.0
+    },
+    {
+      "point_id": "P08",
+      "action": "gas_sample",
+      "params": {
+        "sensor": "SF6"
+      },
+      "timeout_sec": 20.0
+    },
+    {
+      "point_id": "P05",
+      "action": "visual_check",
+      "timeout_sec": 15.0
+    },
+    {
+      "point_id": "P04",
+      "action": "read_gauge",
+      "params": {
+        "gauge": "oil-level-1"
+      },
+      "timeout_sec": 20.0
+    },
+    {
+      "point_id": "P06",
+      "action": "visual_check",
+      "timeout_sec": 15.0
+    },
+    {
+      "point_id": "P07",
+      "action": "visual_check",
+      "timeout_sec": 15.0
+    }
+  ]
+}
