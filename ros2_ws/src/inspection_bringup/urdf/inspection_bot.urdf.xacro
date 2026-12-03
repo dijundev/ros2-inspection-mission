@@ -1,4 +1,4 @@
-<?xml version="1.0"?>
+﻿<?xml version="1.0"?>
 <!-- 巡检小车的最小可用模型：差速底盘 + 2D 激光 + 前视相机。
      刻意不追求外观：这台上位机栈用到的只有 tf、轮速、/scan、/camera/image。
      真机替换底盘模型时，只要保证 base_footprint → base_link → laser_link 的坐标系一致，
@@ -134,39 +134,38 @@
     <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
   </joint>
 
-  <!-- ---------------- Gazebo 插件 ---------------- -->
-
-  <gazebo reference="base_link"><material>Gazebo/Grey</material></gazebo>
-  <gazebo reference="laser_link"><material>Gazebo/Blue</material></gazebo>
+  <!-- ---------------- Gazebo Harmonic (gz-sim) 插件 ----------------
+       用 gz-sim 而不是 Gazebo Classic：Classic 已 EOL，Jazzy 上只有 ros_gz。
+       插件名按 Harmonic 的命名（gz-sim-*-system），不写 lib*.so 前缀。 -->
 
   <gazebo>
-    <plugin filename="libgazebo_ros_diff_drive.so" name="diff_drive">
-      <ros>
-        <namespace>/</namespace>
-      </ros>
-      <update_rate>50</update_rate>
+    <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
       <left_joint>left_wheel_joint</left_joint>
       <right_joint>right_wheel_joint</right_joint>
       <wheel_separation>${2*wheel_y}</wheel_separation>
-      <wheel_diameter>${2*wheel_r}</wheel_diameter>
-      <max_wheel_torque>20</max_wheel_torque>
-      <max_wheel_acceleration>1.0</max_wheel_acceleration>
-      <command_topic>cmd_vel</command_topic>
-      <odometry_topic>odom</odometry_topic>
-      <odometry_frame>odom</odometry_frame>
-      <robot_base_frame>base_footprint</robot_base_frame>
+      <wheel_radius>${wheel_r}</wheel_radius>
+      <max_linear_acceleration>1.0</max_linear_acceleration>
+      <max_angular_acceleration>2.0</max_angular_acceleration>
+      <topic>cmd_vel</topic>
+      <odom_topic>odom</odom_topic>
+      <odom_publish_frequency>30</odom_publish_frequency>
+      <frame_id>odom</frame_id>
+      <child_frame_id>base_footprint</child_frame_id>
       <publish_odom>true</publish_odom>
       <publish_odom_tf>true</publish_odom_tf>
       <publish_wheel_tf>false</publish_wheel_tf>
     </plugin>
   </gazebo>
 
+  <!-- 2D 雷达：gz_lidar 发 gz.msgs.LaserScan，由 ros_gz_bridge 转成 sensor_msgs -->
   <gazebo reference="laser_link">
-    <sensor type="ray" name="laser">
-      <pose>0 0 0 0 0 0</pose>
-      <visualize>true</visualize>
+    <sensor type="gpu_lidar" name="laser">
+      <always_on>1</always_on>
       <update_rate>10</update_rate>
-      <ray>
+      <visualize>true</visualize>
+      <topic>scan</topic>
+      <gz_frame_id>laser_link</gz_frame_id>
+      <lidar>
         <scan>
           <horizontal>
             <samples>720</samples>
@@ -180,20 +179,23 @@
           <max>12.0</max>
           <resolution>0.01</resolution>
         </range>
-      </ray>
-      <plugin filename="libgazebo_ros_ray_sensor.so" name="laser_plugin">
-        <ros>
-          <remapping>~/out:=scan</remapping>
-        </ros>
-        <output_type>sensor_msgs/LaserScan</output_type>
-        <frame_name>laser_link</frame_name>
-      </plugin>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.01</stddev>
+        </noise>
+      </lidar>
     </sensor>
   </gazebo>
 
+  <!-- 前视相机：巡检拍照 / 仪表识别的输入 -->
   <gazebo reference="camera_link">
     <sensor type="camera" name="front_camera">
+      <always_on>1</always_on>
       <update_rate>10</update_rate>
+      <visualize>false</visualize>
+      <topic>camera/image_raw</topic>
+      <gz_frame_id>camera_optical_link</gz_frame_id>
       <camera>
         <horizontal_fov>1.2</horizontal_fov>
         <image>
@@ -203,14 +205,12 @@
         </image>
         <clip><near>0.05</near><far>20.0</far></clip>
       </camera>
-      <plugin filename="libgazebo_ros_camera.so" name="camera_plugin">
-        <ros>
-          <remapping>image_raw:=camera/image_raw</remapping>
-          <remapping>camera_info:=camera/camera_info</remapping>
-        </ros>
-        <frame_name>camera_optical_link</frame_name>
-      </plugin>
     </sensor>
   </gazebo>
 
+  <gazebo reference="base_link">
+    <material>Gazebo/Grey</material>
+    <mu1>0.6</mu1>
+    <mu2>0.6</mu2>
+  </gazebo>
 </robot>

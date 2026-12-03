@@ -17,11 +17,28 @@ from pathlib import Path
 
 HEADER = """<?xml version="1.0"?>
 <!-- 由 tools/ascii_to_sdf.py 从 config/fake_map.txt 生成，请勿手改。 -->
-<sdf version="1.6">
+<sdf version="1.9">
   <world name="inspection_depot">
-    <include><uri>model://sun</uri></include>
+    <!-- gz-sim（Gazebo Harmonic）的系统插件：不写这几个，世界里没有物理、
+         没有渲染、也没有传感器更新，加载出来是一片静止的灰。 -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
 
-    <physics type="ode">
+    <!-- 光照：默认没有 sun 时 gz sim 场景是黑的，相机也拍不出东西 -->
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.9 0.9 0.9 1</diffuse>
+      <specular>0.3 0.3 0.3 1</specular>
+      <direction>-0.4 0.3 -0.9</direction>
+    </light>
+
+    <physics name="1ms" type="ignored">
       <max_step_size>0.002</max_step_size>
       <real_time_factor>1.0</real_time_factor>
     </physics>

@@ -1,4 +1,4 @@
-name: ci
+﻿name: ci
 
 on:
   push:
@@ -67,9 +67,11 @@ jobs:
           done
           echo "两个反例都被拒绝，符合预期"
 
-  # 真正证明这是 ROS 2 工作空间的那一步
+  # 真正证明这是 ROS 2 工作空间的那一步。
+  # 用 ubuntu-24.04：Jazzy 只发布在 noble 上，22.04 的 apt源里没有 ros-jazzy-desktop
+  # （第一次跑就是在这个位置红的，日志里是 E: Unable to locate package ros-jazzy-desktop）。
   colcon-build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -82,10 +84,12 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           rosdep update
           rosdep install --from-paths ros2_ws/src --ignore-src -y \
-            --skip-keys "nav2_bringup gazebo_ros" || true
+            --skip-keys "ros_gz_sim ros_gz_bridge nav2_bringup" || true
           sudo apt-get install -y -q \
-            ros-jazzy-nav2-bringup ros-jazzy-gazebo-ros-pkgs \
-            ros-jazzy-xacro ros-jazzy-robot-state-publisher || true
+            ros-jazzy-nav2-bringup \
+            ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge \
+            ros-jazzy-xacro ros-jazzy-robot-state-publisher \
+            liburdfdom-tools
 
       - name: colcon build
         run: |
@@ -94,6 +98,38 @@ jobs:
           colcon build --symlink-install --event-handlers console_direct+
           source install/setup.bash
           ros2 interface list | grep inspection_interfaces
+          ros2 pkg executables inspection_mission
+
+      - name: URDF / world / nav2 params 静态校验
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          cd ros2_ws && source install/setup.bash
+          # xacro 展开后要能被 urdf 解析
+          xacro src/inspection_bringup/urdf/inspection_bot.urdf.xacro > /tmp/robot.urdf
+          check_urdf /tmp/robot.urdf
+          # 插件必须是 gz-sim 的命名，不能留 Gazebo Classic 的 lib*.so
+          if grep -q "libgazebo_ros" /tmp/robot.urdf; then
+            echo "URDF 里还留着 Gazebo Classic 插件" >&2
+            exit 1
+          fi
+          grep -q "gz-sim-diff-drive-system" /tmp/robot.urdf
+          # 世界文件要能解析，且带 gz-sim 系统插件
+          python3 -c "
+          import xml.etree.ElementTree as ET
+          w = ET.parse('src/inspection_bringup/worlds/inspection_depot.world').getroot()[0]
+          names = {p.get('name') for p in w.findall('plugin')}
+          assert 'gz::sim::systems::Physics' in names, names
+          assert 'gz::sim::systems::Sensors' in names, names
+          print('world ok:', len(w.findall('model')), 'models,', len(names), 'plugins')
+          "
+          # nav2 参数是 YAML，写错一个缩进 Nav2 会静默用默认值
+          python3 -c "
+          import yaml
+          d = yaml.safe_load(open('src/inspection_bringup/config/nav2_params.yaml'))
+          for k in ('amcl', 'bt_navigator', 'controller_server', 'planner_server', 'map_server'):
+              assert k in d, k
+          print('nav2 params ok:', sorted(d))
+          "
 
       - name: colcon test
         run: |
@@ -102,13 +138,18 @@ jobs:
           colcon test --packages-select inspection_mission --event-handlers console_direct+
           colcon test-result --verbose
 
-      - name: Launch smoke test (no Gazebo, fake nav server only)
+      - name: Launch smoke test（fake nav server，不需要 Gazebo / 显卡）
         run: |
           source /opt/ros/jazzy/setup.bash
           cd ros2_ws && source install/setup.bash
-          ros2 launch inspection_bringup sim_fake.launch.py demo:=false &
+          ros2 launch inspection_bringup sim_fake.launch.py demo:=false > /tmp/launch.log 2>&1 &
           echo $! > /tmp/launch.pid
-          sleep 15
+          for i in $(seq 1 20); do
+            sleep 2
+            if ros2 node list 2>/dev/null | grep -q mission_manager; then break; fi
+          done
           ros2 node list
           ros2 topic list | grep mission/status
+          ros2 action list | grep run_mission
           kill "$(cat /tmp/launch.pid)" || true
+          tail -30 /tmp/launch.log

@@ -1,5 +1,10 @@
 # ros2-inspection-mission
 
+[![ci](https://github.com/dijundev/ros2-inspection-mission/actions/workflows/ci.yml/badge.svg)](https://github.com/dijundev/ros2-inspection-mission/actions/workflows/ci.yml)
+![ros2](https://img.shields.io/badge/ROS%202-Jazzy-22314E)
+![python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-3776AB)
+![license](https://img.shields.io/badge/license-MIT-green)
+
 ROS 2 Jazzy 上的**巡检任务执行层**：接一句 `plan_json`，把它拆成串行导航目标，
 逐个派给 Nav2，途中遇到低电量自己回充、遇到中断能从断点接着跑，全程留一份可以
 离线复盘的日志。
@@ -97,15 +102,23 @@ ros2 action send_goal /run_mission inspection_interfaces/action/RunMission \
   "{plan_json: '$(cat src/inspection_bringup/missions/demo_plan.json | tr -d '\n')', resume: false}"
 ```
 
-### 有 Gazebo
+### 有 Gazebo（Harmonic / gz-sim）
 
 ```bash
-ros2 launch inspection_bringup gazebo.launch.py          # 图形界面
-ros2 launch inspection_bringup gazebo.launch.py headless:=true   # 服务器上跑
+sudo apt install ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge   # 没装过才需要
+
+ros2 launch inspection_bringup gazebo.launch.py                   # 图形界面
+ros2 launch inspection_bringup gazebo.launch.py headless:=true    # 服务器上跑
+ros2 launch inspection_bringup gazebo.launch.py use_nav2:=false   # 只看机器人动起来
 ```
 
-会起 `gzserver + gzclient`、机器人（差速底盘 + 2D 雷达 + 相机）、`nav2_bringup`、
-`battery_monitor`、`mission_manager`。
+会起 `gz sim`、`ros_gz_bridge`（桥 `/clock /cmd_vel /odom /scan /camera/image_raw /tf`）、
+机器人（差速底盘 + 2D 雷达 + 相机）、`nav2_bringup`、`battery_monitor`、`mission_manager`。
+
+**用的是 Gazebo Harmonic，不是 Gazebo Classic。** Classic 已经 EOL，Jazzy 上官方只有
+`ros_gz`，所以 URDF 里的插件是 `gz-sim-diff-drive-system` 这类名字，世界文件里显式
+声明了 `gz-sim-physics-system` / `gz-sim-sensors-system` 等系统插件——不写这几个，
+加载出来是一片静止的灰，容易误判成"机器人不会动"。
 
 ### 看回放
 
@@ -192,6 +205,9 @@ CI 两个 job：`core-tests`（Python 3.10/3.11/3.12 矩阵，不需要 ROS）�
 - 规划用的是栅格 A*，**不是** Nav2 的生产级规划器；它的位置在"没有 Nav2 时也能
   验证 action 契约"，仿真里真正的全局规划由 Nav2 的 `Navfn`/`Smac` 负责。
 - 单机器人。多机协同需要把 `mission_id` 与地图指纹的粒度改到 fleet 级，目前没做。
+- **Gazebo 那条路径在 CI 里只做了静态校验**（xacro 展开 → `check_urdf`、世界文件解析、
+  插件名不许出现 `libgazebo_ros`、nav2 参数 YAML 结构）。GitHub Actions 的 runner
+  没有显卡，`gz sim` 起不来，所以"打开 Gazebo 截图"这件事得在你自己机器上跑一次。
 
 ## License
 
