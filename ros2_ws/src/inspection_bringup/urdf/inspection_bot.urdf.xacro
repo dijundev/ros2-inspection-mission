@@ -1,4 +1,4 @@
-﻿<?xml version="1.0"?>
+<?xml version="1.0"?>
 <!-- 巡检小车的最小可用模型：差速底盘 + 2D 激光 + 前视相机。
      刻意不追求外观：这台上位机栈用到的只有 tf、轮速、/scan、/camera/image。
      真机替换底盘模型时，只要保证 base_footprint → base_link → laser_link 的坐标系一致，
@@ -134,7 +134,7 @@
     <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
   </joint>
 
-  <!-- ---------------- Gazebo Harmonic (gz-sim) 插件 ----------------
+  <!-- ============ Gazebo Harmonic (gz-sim) 插件 ============
        用 gz-sim 而不是 Gazebo Classic：Classic 已 EOL，Jazzy 上只有 ros_gz。
        插件名按 Harmonic 的命名（gz-sim-*-system），不写 lib*.so 前缀。 -->
 

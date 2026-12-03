@@ -61,6 +61,37 @@ def test_every_point_is_free_and_reachable(grid: Grid, table: PointsTable) -> No
         assert astar(grid, start, cell) is not None, f"{point_id} 从起点不可达"
 
 
+def test_urdf_is_well_formed_xml() -> None:
+    """xacro 本身跑不了（本机没装 ROS），但 XML 合法性必须在这里拦住。
+
+    这个测试是补的：曾经在注释里写了一串 `----` 作分隔线，XML 规范不允许注释体
+    里出现 `--`，xacro 直接以 `not well-formed (invalid token)` 失败。CI 里
+    check_urdf 会红，但那是"构建中途才炸"；在单元测试里炸能指出是哪一行。
+    """
+    import xml.etree.ElementTree as ET
+
+    path = BRINGUP / "urdf" / "inspection_bot.urdf.xacro"
+    ET.parse(path)  # 解析失败会抛 ParseError，带行号
+
+
+def test_gazebo_plugins_use_gz_sim_names() -> None:
+    """Jazzy 上只有 Gazebo Harmonic(ros_gz)，Classic 的 libgazebo_ros_* 会静默不加载。"""
+    text = (BRINGUP / "urdf" / "inspection_bot.urdf.xacro").read_text(encoding="utf-8")
+    assert "libgazebo_ros" not in text, "URDF 里还留着 Gazebo Classic 插件"
+    assert 'filename="gz-sim-diff-drive-system"' in text
+    assert 'sensor type="gpu_lidar"' in text
+    assert "<topic>scan</topic>" in text, "雷达话题必须是 scan，nav2 默认订阅它"
+
+
+def test_world_has_gz_sim_systems() -> None:
+    import xml.etree.ElementTree as ET
+
+    root = ET.parse(BRINGUP / "worlds" / "inspection_depot.world").getroot()
+    names = {p.get("name") for p in root[0].findall("plugin")}
+    assert "gz::sim::systems::Physics" in names, names
+    assert "gz::sim::systems::Sensors" in names, names
+
+
 def test_pgm_map_is_in_sync_with_ascii(grid: Grid) -> None:
     """mapping 产物（PGM）必须和 ASCII 事实源同尺寸，避免 map_server 加载出旧图。"""
     pgm = BRINGUP / "maps" / "demo_map.pgm"
