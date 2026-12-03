@@ -1,4 +1,4 @@
-# --- Python ---
+﻿# --- Python ---
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -22,7 +22,7 @@ compile_commands.json
 # --- runtime artifacts ---
 journal/
 *.jsonl
-!docs/examples/*.jsonl
+!examples/**/*.jsonl
 report*.json
 *.bag
 *.db3
@@ -39,3 +39,6 @@ desktop.ini
 .env
 *.pem
 *.key
+
+# 本地调试
+*.log
